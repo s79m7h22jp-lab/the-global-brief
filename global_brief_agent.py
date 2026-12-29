@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build a temporary Pages copy with short, source-linked AI news summaries."""
-import datetime as dt, email.utils, html, json, os, re, shutil, urllib.request, xml.etree.ElementTree as ET
+import datetime as dt, email.utils, html, json, os, re, shutil, time, urllib.error, urllib.request, xml.etree.ElementTree as ET
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -49,7 +49,21 @@ def summarize(item,key):
       'Do not add sources or links. Return JSON with one field named summary.\n'+json.dumps(item,ensure_ascii=False))
     body=json.dumps({'contents':[{'parts':[{'text':prompt}]}], 'generationConfig':{'responseMimeType':'application/json','temperature':0.1}}).encode()
     req=urllib.request.Request(url,data=body,headers={'Content-Type':'application/json','x-goog-api-key':key})
-    with urllib.request.urlopen(req,timeout=50) as res: output=json.load(res)
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req,timeout=50) as res:
+                output=json.load(res)
+            break
+        except urllib.error.HTTPError as exc:
+            print('Gemini request failed: HTTP', exc.code, '(attempt', attempt + 1, 'of 3)')
+            if exc.code not in (429, 500, 502, 503, 504) or attempt == 2: raise
+            retry=exc.headers.get('Retry-After', '')
+            delay=min(int(retry),60) if retry.isdigit() else 10 * (attempt+1)
+            time.sleep(delay)
+        except (TimeoutError, urllib.error.URLError):
+            print('Gemini connection failed or timed out (attempt', attempt + 1, 'of 3)')
+            if attempt==2: raise
+            time.sleep(10 * (attempt+1))
     parts=output['candidates'][0]['content']['parts']
     response=''.join(p.get('text','') for p in parts)
     summary=json.loads(response)['summary']
@@ -58,7 +72,7 @@ def summarize(item,key):
 
 def build(items,key,now):
     cards=[]
-    for item in items:
+    for item in items[:3]:
         if len(cards)>=3: break
         try: summary=summarize(item,key)
         except Exception as exc:
