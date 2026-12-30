@@ -1,33 +1,50 @@
 name: Publish The Global Brief
+
 on:
   push:
     branches: [main]
   workflow_dispatch:
   schedule:
     - cron: '0 7 * * *'
+
 permissions:
   contents: read
   pages: write
   id-token: write
+
 concurrency:
   group: pages
   cancel-in-progress: false
+
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+
     steps:
       - uses: actions/checkout@v4
+
       - name: Prepare AI news and website
+        id: news
+        continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python3 global_brief_agent.py
+
+      - name: Prepare website if AI is unavailable
+        if: steps.news.outcome == 'failure'
+        run: |
+          mkdir -p _site
+          find . -maxdepth 1 -type f \( -name '*.html' -o -name '*.css' -o -name '*.js' -o -name '*.png' -o -name '*.jpg' -o -name '*.jpeg' -o -name '*.svg' -o -name '*.webp' -o -name '*.ico' \) -exec cp {} _site/ \;
+
       - uses: actions/configure-pages@v5
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: ./_site
+
       - name: Publish website
         id: deployment
         uses: actions/deploy-pages@v4
