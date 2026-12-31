@@ -67,11 +67,25 @@ def build(items,key,now):
     date=now.strftime('%d %B %Y %H:%M UTC')
     return '<div class="section-title" id="daily-news">Daily world news</div><p>AI-generated summaries from news feeds, last prepared '+date+'. Check each linked source; summaries may contain errors.</p><section class="cards" aria-label="Daily AI news summaries">'+''.join(cards)+'</section>'
 
+def build_or_feed(items, key, now):
+    if not items:
+        raise RuntimeError('No suitable recent news items found.')
+    try:
+        return build(items, key, now)
+    except Exception as exc:
+        print('AI summary unavailable:', type(exc).__name__)
+    cards = []
+    for item in items[:3]:
+        esc = html.escape
+        cards.append('<article class="card"><span class="eyebrow">' + esc(item['source']) + ' · ' + esc(item['published'][:10]) + '</span><h3><a href="' + esc(item['url'], quote=True) + '">' + esc(item['title']) + '</a></h3><p>' + esc(item['description']) + '</p><a href="' + esc(item['url'], quote=True) + '">Read the source →</a></article>')
+    date = now.strftime('%d %B %Y %H:%M UTC')
+    return '<div class="section-title" id="daily-news">Daily world news</div><p>Descriptions from news feeds, last prepared ' + date + '. Check the linked sources for the full stories.</p><section class="cards" aria-label="Daily news">' + ''.join(cards) + '</section>'
+
 def main():
     key=os.environ.get('GEMINI_API_KEY','')
     if not key: raise RuntimeError('GEMINI_API_KEY is missing from GitHub Actions secrets.')
     now=dt.datetime.now(dt.timezone.utc)
-    content=build(get_items(now),key,now)
+    content=build_or_feed(get_items(now),key,now)
     site=Path('index.html').read_text(encoding='utf-8')
     marker='<div class="section-title">More world news</div>'
     if site.count(marker)!=1: raise RuntimeError('Could not locate insertion point in index.html.')
